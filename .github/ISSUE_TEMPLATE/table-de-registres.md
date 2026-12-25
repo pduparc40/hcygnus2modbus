@@ -19,5 +19,5 @@ labels: registres
 
 ### Fichiers
 
-Joins si possible `scan_ref.csv` (avec tes valeurs d'afficheur au même moment) et le
+Si tu as eu besoin du plan B, joins `scan_ref.csv` (avec tes valeurs d'afficheur au même moment) et le
 journal de `watch --log`.

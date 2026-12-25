@@ -12,7 +12,7 @@ compteurs, commandes de marche/arrêt et de mode). Le projet se déroule en deux
 |---|---|---|
 | **But** | confirmer sur la machine les registres de la doc (décalage d'adresse, échelle) | publier et piloter la PAC dans Home Assistant |
 | **Matériel** | clé USB-RS485 + ordinateur portable | clé USB-RS485 ou passerelle RS485 ↔ Ethernet/Wi-Fi, dans la chaufferie |
-| **Outils** | `probe`, `scan`, `find`, `watch`, `diff`, `read` | `run` (passerelle MQTT + auto-découverte) |
+| **Outils** | `probe`, `read` (plan B : `scan`, `find`, `watch`, `diff`) | `run` (passerelle MQTT + auto-découverte) |
 | **Guide** | [docs/PHASE1_IDENTIFICATION.md](docs/PHASE1_IDENTIFICATION.md) | [docs/PHASE2_HOME_ASSISTANT.md](docs/PHASE2_HOME_ASSISTANT.md), [docs/PILOTAGE.md](docs/PILOTAGE.md) |
 
 ```
@@ -30,13 +30,14 @@ Commandes, consignes, loi d'eau et précautions : [docs/PILOTAGE.md](docs/PILOTA
 ## Feuille de route
 
 **Phase 1 — Vérification**
-- [x] Outils de découverte : `probe`, `scan`, `find`, `watch`, `diff`, `read`
+- [x] Outils de vérification : `probe`, `read`
+- [x] Outils de secours si la table ne correspond pas : `scan`, `find`, `watch`, `diff`
 - [x] Référence du régulateur : Dixell IC121CX (doc MTA)
 - [x] Table Modbus documentée intégrée (`registers/hcygnus_tech.yaml`)
 - [ ] Vérifier la présence du kit RS485 (Dixell XJRS485) sur la PAC
 - [ ] Établir la liaison (`probe`) : 9600 bauds 8N1 attendus, adresse = paramètre CF34
 - [ ] Confirmer le décalage d'adresse et l'échelle (températures d'eau et extérieure)
-- [ ] Confirmer consignes, états, relais et alarmes (`watch`)
+- [ ] Confirmer consignes, états, relais et alarmes (`read`)
 - [ ] Tester une écriture de consigne, puis les commandes marche / arrêt / mode
 
 **Phase 2 — Home Assistant**
@@ -63,20 +64,17 @@ hcygnus2mqtt --help
 
 ## Phase 1 en bref
 
+La table est documentée : on la vérifie en comparant quelques valeurs à l'afficheur.
+
 ```bash
-hcygnus2mqtt probe --port COM3 --units 1-10                          # la PAC répond-elle ?
-hcygnus2mqtt scan --port COM3 holding:250-270 holding:765-775 holding:1535-1540 -o scan_ref.csv
-hcygnus2mqtt find scan_ref.csv 44.8 39.6 12.5                         # valeurs lues sur l'afficheur
-hcygnus2mqtt watch --port COM3 holding:765-775 --noise 2              # puis change la consigne au clavier
+hcygnus2mqtt probe --port COM3 --units 1-10      # la PAC répond-elle ?
+hcygnus2mqtt read --port COM3 holding 257        # retour d'eau : 383 = 38,3 °C
+hcygnus2mqtt read --port COM3 holding 771        # consigne chaud : 400 = 40,0 °C
 ```
 
-Exemple de sortie de `find` :
-
-```
-44.8 → 1 candidat(s)
-  holding    257  brut=  448  ×0.1 = 44.8   (écart 0.00)
-…
-```
+Si les valeurs ne correspondent pas, essaie l'adresse précédente (256, 770). En dernier
+recours, le [plan B](docs/PHASE1_IDENTIFICATION.md#plan-b--la-table-ne-correspond-pas) permet
+de retrouver les registres avec `scan`, `find`, `watch` et `diff`.
 
 ## Phase 2 en bref
 

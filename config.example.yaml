@@ -1,5 +1,5 @@
 # Configuration de la phase 2 (passerelle Home Assistant).
-# Copier en config.yaml et adapter. La phase 1 (identification) n'a pas besoin de ce fichier.
+# Copier en config.yaml et adapter. La phase 1 (vérification) n'a pas besoin de ce fichier.
 
 device:
   id: hcygnus171            # identifiant unique (topics, entités HA)

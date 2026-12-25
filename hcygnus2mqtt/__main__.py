@@ -1,12 +1,14 @@
 """hcygnus2mqtt — PAC MTA HCygnus Tech : identification Modbus et intégration Home Assistant.
 
-Phase 1 (identification, clé USB-RS485 + ordinateur) :
+Phase 1 (vérification de la table MTA, clé USB-RS485 + ordinateur) :
   probe   trouve vitesse, parité et adresse esclave
+  read    lit quelques registres, à comparer à l'afficheur
+
+Plan B (seulement si la table ne correspond pas à la machine) :
   scan    relève toutes les adresses lisibles dans un CSV
   watch   affiche en direct les registres qui changent
   find    retrouve dans un scan les valeurs lues sur l'afficheur
   diff    compare deux scans (avant / après une action)
-  read    lit quelques registres
 
 Phase 2 (Home Assistant) :
   run     passerelle Modbus → MQTT avec auto-découverte
@@ -54,25 +56,25 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--parities", default="N,E")
     p.add_argument("--timeout", type=float, default=0.3)
 
-    p = sub.add_parser("scan", help="balaye des plages d'adresses")
+    p = sub.add_parser("scan", help="plan B : balaye des plages d'adresses")
     _serial_args(p)
     p.add_argument("ranges", nargs="+", help="ex. holding:0-1023 input:0-511 coil:0-255")
     p.add_argument("--chunk", type=int, default=16)
     p.add_argument("-o", "--out", type=Path, help="fichier CSV de sortie")
 
-    p = sub.add_parser("watch", help="affiche en direct les registres qui changent")
+    p = sub.add_parser("watch", help="plan B : affiche en direct les registres qui changent")
     _serial_args(p)
     p.add_argument("ranges", nargs="+")
     p.add_argument("--interval", type=float, default=2.0)
     p.add_argument("--log", type=Path, help="journalise les changements dans un CSV")
     p.add_argument("--noise", type=int, default=0, help="ignore les variations ≤ N (ex. 2 pour les sondes)")
 
-    p = sub.add_parser("find", help="retrouve dans un scan les valeurs lues sur l'afficheur")
+    p = sub.add_parser("find", help="plan B : retrouve dans un scan les valeurs lues sur l'afficheur")
     p.add_argument("scan", type=Path, help="CSV produit par scan")
     p.add_argument("values", nargs="+", type=float, help="valeurs affichées, ex. 45.2 -3.5 27")
     p.add_argument("--tol", type=float, default=0.3, help="tolérance absolue (défaut 0,3)")
 
-    p = sub.add_parser("diff", help="compare deux scans CSV")
+    p = sub.add_parser("diff", help="plan B : compare deux scans CSV")
     p.add_argument("before", type=Path)
     p.add_argument("after", type=Path)
 

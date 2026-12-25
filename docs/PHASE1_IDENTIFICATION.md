@@ -1,13 +1,16 @@
 # Phase 1 — Vérifier les registres Modbus
 
 **Objectif** : confirmer sur la machine la table Modbus documentée par MTA / Dixell
-(`registers/hcygnus_tech.yaml`), avec une clé USB-RS485 et un ordinateur portable branchés
-directement sur la PAC. Les outils de découverte restent utiles si un registre ne
-correspond pas à la doc.
+(`registers/hcygnus_tech.yaml`), avec une clé USB-RS485 et un ordinateur portable.
+La table est **connue** : on la vérifie, on ne la cherche pas.
+
+- **Plan A (étapes 0 à 6)** : `probe` puis `read`, et on compare à l'afficheur.
+- **[Plan B](#plan-b--la-table-ne-correspond-pas)** : `scan`, `find`, `watch` et `diff`, pour
+  retrouver les registres **seulement si** la PAC répond mais que les valeurs ne correspondent pas.
+
 **Résultat** : un fichier `registers/hcygnus_tech.yaml` dont les registres sont marqués
 `verified: true`, prêt pour la [phase 2](PHASE2_HOME_ASSISTANT.md).
-**Durée** : une heure pour l'essentiel ; quelques jours d'observation pour les
-événements rares (dégivrage, alarmes).
+**Durée** : quelques minutes de lecture une fois la liaison câblée.
 
 ## 0. Ce que dit la doc
 
@@ -82,7 +85,7 @@ Note sur papier ce qu'affiche l'afficheur à cet instant : températures d'entr�
 sortie d'eau, température extérieure, consignes, mode, état du compresseur. Ce sont tes
 **valeurs de référence**.
 
-## 4. Trouver la liaison : `probe`
+## 4. Vérifier la liaison : `probe`
 
 ```bash
 hcygnus2mqtt probe --port COM3 --units 1-10
@@ -94,10 +97,73 @@ donne 9600 bauds, 8N1 ; l'adresse esclave est le paramètre CF34 (1 en usine).
 
 Rien ne répond ? Voir la fin de [CABLAGE.md](CABLAGE.md) (inverser A et B en premier).
 
+Si CF34 est déjà relevé sur l'afficheur, limite la recherche à cette adresse (`--units 1`).
+
 Pour la suite, ajoute `--baud`, `--parity` et `--unit` si `probe` a trouvé autre chose que
 9600 / N / 1.
 
-## 5. Relever tout ce qui est lisible : `scan`
+## 5. Comparer à l'afficheur : `read`
+
+Relève l'afficheur, puis lis les mêmes grandeurs :
+
+```bash
+hcygnus2mqtt read --port COM3 holding 257     # retour d'eau
+hcygnus2mqtt read --port COM3 holding 259     # départ d'eau
+hcygnus2mqtt read --port COM3 holding 771     # consigne chaud ST03
+```
+
+La colonne `/10` donne la température : un brut de 383 vaut 38,3 °C.
+
+| Résultat | Conclusion |
+|---|---|
+| Les trois valeurs = afficheur | table confirmée, décalage 0 |
+| Fausses ou refusées, mais justes à 256, 258 et 770 | la doc compte à partir de 1 : décaler **toute** la table de −1 |
+| Fausses dans les deux cas | vérifier la référence du régulateur (IC121C ou IC121CX), puis [plan B](#plan-b--la-table-ne-correspond-pas) |
+| Aucune réponse | ce n'est pas la table : reprendre la liaison ([CABLAGE.md](CABLAGE.md)) |
+
+Lis ensuite l'état machine (1281), les relais (2050) et les alarmes (3332, 3333), et vérifie
+qu'ils sont cohérents avec ce que fait la PAC.
+
+## 6. Marquer la table comme vérifiée
+
+Dans `registers/hcygnus_tech.yaml`, si besoin décale les adresses (toute la table d'un
+coup si le décalage est de 1), corrige `scale` ou `bit`, puis marque chaque registre
+vérifié en notant comment :
+
+```yaml
+  - key: setpoint_heating
+    name: Consigne chaud (ST03)
+    component: number
+    address: 771
+    scale: 0.1
+    writable: true
+    verified: true
+    note: "= afficheur, 40,0 °C (jj/mm/aaaa)"
+```
+
+Les **écritures** (consignes, boutons de marche/arrêt et de mode) se testent à la fin de
+cette phase seulement, une à la fois, devant l'afficheur : voir [PILOTAGE.md](PILOTAGE.md).
+
+Supprime ou laisse `verified: false` sur ce qui n'est pas confirmé : la phase 2 ignore
+par défaut les registres non vérifiés. Pour valider le fichier :
+
+```bash
+pytest -q
+```
+
+## 7. Partager
+
+Ouvre une *issue* « Table de registres » ou une Pull Request avec ta table, la référence
+du régulateur et le modèle de PAC : c'est ce qui manque aujourd'hui à tous les
+propriétaires de HCygnus.
+
+## Plan B — La table ne correspond pas
+
+> **À n'utiliser que si** la PAC répond à `probe` mais que l'étape 5 échoue avec et sans
+> décalage. Si la PAC ne répond pas, ces outils n'apportent rien : le problème est dans la
+> liaison. Ici aussi, on ne fait que **lire**.
+
+### B1. Relever tout ce qui est lisible : `scan`
 
 ```bash
 hcygnus2mqtt scan --port COM3 holding:0-8 holding:255-265 holding:514-518 holding:767-772 \
@@ -111,7 +177,7 @@ peut-être pas le même firmware que la doc.
 Le scan recoupe les plages refusées jusqu'à trouver chaque adresse lisible. Garde
 `scan_ref.csv` : c'est l'état de référence, pris en même temps que tes notes papier.
 
-## 6. Retrouver les valeurs de l'afficheur : `find`
+### B2. Retrouver les valeurs de l'afficheur : `find`
 
 Donne à `find` les valeurs que tu as notées :
 
@@ -134,9 +200,9 @@ Repères utiles pour le reste :
 | Consignes | valeurs rondes (450 = 45,0 °C) qui ne bougent jamais seules |
 | Consigne chaud | 771 d'après la doc (40,0 °C en usine → brut 400) |
 
-## 7. Confirmer par le mouvement : `watch`
+### B3. Confirmer par le mouvement : `watch`
 
-C'est l'étape qui transforme une hypothèse en certitude.
+Une hypothèse issue de `find` se confirme en faisant bouger la valeur.
 
 ```bash
 hcygnus2mqtt watch --port COM3 holding:255-265 holding:765-775 holding:1280-1284 \
@@ -155,7 +221,7 @@ Puis, **au clavier de la PAC**, fais une action à la fois et note l'heure :
 température, relance `watch` sans `--noise` sur quelques adresses et compare à l'afficheur
 pendant plusieurs minutes.
 
-## 8. Les changements lents : `diff`
+### B4. Les changements lents : `diff`
 
 Pour un dégivrage ou une alarme, qu'on ne peut pas provoquer à volonté :
 
@@ -169,35 +235,4 @@ hcygnus2mqtt diff avant.csv apres.csv
 Une fois la [phase 2](PHASE2_HOME_ASSISTANT.md) en place, l'option `debug.raw_ranges`
 permet de surveiller des plages brutes pendant des jours depuis MQTT Explorer.
 
-## 9. Écrire la table
-
-Dans `registers/hcygnus_tech.yaml`, si besoin décale les adresses (toute la table d'un
-coup si le décalage est de 1), corrige `scale` ou `bit`, puis marque chaque registre
-vérifié en notant comment :
-
-```yaml
-  - key: setpoint_heating
-    name: Consigne chaud (ST03)
-    component: number
-    address: 771
-    scale: 0.1
-    writable: true
-    verified: true
-    note: "consigne changée 40→40,5 au clavier : registre 771 400→405 (jj/mm/aaaa)"
-```
-
-Les **écritures** (consignes, boutons de marche/arrêt et de mode) se testent à la fin de
-cette phase seulement, une à la fois, devant l'afficheur : voir [PILOTAGE.md](PILOTAGE.md).
-
-Supprime ou laisse `verified: false` sur ce qui n'est pas confirmé : la phase 2 ignore
-par défaut les registres non vérifiés. Pour valider le fichier :
-
-```bash
-pytest -q
-```
-
-## 10. Partager
-
-Ouvre une *issue* « Table de registres » ou une Pull Request avec ta table, la référence
-du régulateur et le modèle de PAC : c'est ce qui manque aujourd'hui à tous les
-propriétaires de HCygnus.
+Reporte ensuite les registres retrouvés dans la table (étape 6).

@@ -1,4 +1,6 @@
-"""Outils pour deviner la table Modbus d'une machine non documentée.
+"""Outils de vérification de la table Modbus, et de secours si elle ne correspond pas.
+
+Vérification : probe, read. Plan B (retrouver les registres) : scan, watch, find, diff.
 
   probe  : trouve vitesse / parité / adresse esclave qui répondent
   scan   : balaye des plages d'adresses et enregistre tout ce qui répond (CSV)
