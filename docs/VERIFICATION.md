@@ -42,7 +42,7 @@ Sous Linux, si l'accès est refusé : `sudo usermod -aG dialout $USER`, puis rec
 ## 2. La PAC répond-elle ? `probe`
 
 ```bash
-hcygnus-modbus probe --port COM3 --units 1-10
+hcygnus2modbus probe --port COM3 --units 1-10
 ```
 
 La liaison attendue est 9600 bauds, 8N1. L'adresse esclave est le paramètre **CF34** (1 en usine).
@@ -58,7 +58,7 @@ Sur le clavier du Dixell, ne fais que des **appuis courts** : un appui de 5 s su
 - **SET** affiche la consigne : **SetH** = ST03, consigne chaud.
 
 ```bash
-hcygnus-modbus dump --port COM3
+hcygnus2modbus dump --port COM3
 ```
 
 | Résultat | Conclusion |
@@ -88,7 +88,7 @@ du régulateur.
 ### B1. Relever tout ce qui est lisible : `scan`
 
 ```bash
-hcygnus-modbus scan --port COM3 holding:0-8 holding:255-265 holding:514-518 holding:767-772 \
+hcygnus2modbus scan --port COM3 holding:0-8 holding:255-265 holding:514-518 holding:767-772 \
   holding:1280-1284 holding:1536-1540 holding:2048-2051 holding:3331-3335 holding:3584-3590 \
   -o scan_ref.csv
 ```
@@ -104,7 +104,7 @@ Le scan recoupe les plages refusées jusqu'à trouver chaque adresse lisible. Ga
 Donne à `find` les valeurs que tu as notées :
 
 ```bash
-hcygnus-modbus find scan_ref.csv 44.8 39.6 12.5 45
+hcygnus2modbus find scan_ref.csv 44.8 39.6 12.5 45
 ```
 
 Pour chaque valeur, il liste les adresses qui la contiennent, en essayant les facteurs
@@ -127,7 +127,7 @@ Repères utiles pour le reste :
 Une hypothèse issue de `find` se confirme en faisant bouger la valeur.
 
 ```bash
-hcygnus-modbus watch --port COM3 holding:255-265 holding:765-775 holding:1280-1284 \
+hcygnus2modbus watch --port COM3 holding:255-265 holding:765-775 holding:1280-1284 \
   holding:1536-1540 holding:2048-2051 --noise 2 --log changements.csv
 ```
 
@@ -148,10 +148,10 @@ pendant plusieurs minutes.
 Pour un dégivrage ou une alarme, qu'on ne peut pas provoquer à volonté :
 
 ```bash
-hcygnus-modbus scan --port COM3 holding:0-2047 -o avant.csv
+hcygnus2modbus scan --port COM3 holding:0-2047 -o avant.csv
 # … attendre l'événement …
-hcygnus-modbus scan --port COM3 holding:0-2047 -o apres.csv
-hcygnus-modbus diff avant.csv apres.csv
+hcygnus2modbus scan --port COM3 holding:0-2047 -o apres.csv
+hcygnus2modbus diff avant.csv apres.csv
 ```
 
 Reporte ensuite les registres retrouvés dans la table (étape 4).

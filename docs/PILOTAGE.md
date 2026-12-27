@@ -1,7 +1,7 @@
 # Piloter la PAC depuis Home Assistant
 
 > ⚠️ **Rien de ce guide n'a été testé sur une machine.** Il réunit ce que dit la doc MTA et ce que
-> permet Home Assistant. Le fichier généré par `hcygnus-modbus ha` ne fait que lire.
+> permet Home Assistant. Le fichier généré par `hcygnus2modbus ha` ne fait que lire.
 >
 > Les premières écritures se font **devant la PAC**, avec quelqu'un qui sait la remettre en route au
 > clavier, à un moment où une coupure ne gêne personne, et sur un **bus fiable**

@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from hcygnus_modbus import explore
-from hcygnus_modbus.homeassistant import build_package, render
-from hcygnus_modbus.modbus import ModbusError
-from hcygnus_modbus.registers import Register, build_blocks, load_registers
+from hcygnus2modbus import explore
+from hcygnus2modbus.homeassistant import build_package, render
+from hcygnus2modbus.modbus import ModbusError
+from hcygnus2modbus.registers import Register, build_blocks, load_registers
 
 ROOT = Path(__file__).resolve().parents[1]
 

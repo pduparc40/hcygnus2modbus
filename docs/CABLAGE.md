@@ -68,7 +68,7 @@ pendant que l'autre travaille.
 1. Inverse A et B : la convention varie selon les fabricants.
 2. Vérifie l'adresse série dans le menu du régulateur : paramètre **CF34** (1 à 247, 1 en usine)
    d'après le manuel MTA. L'extrait générique Dixell cite CF44, qui règle autre chose sur ces PAC.
-3. Lance `hcygnus-modbus probe` : il essaie les vitesses et parités usuelles.
+3. Lance `hcygnus2modbus probe` : il essaie les vitesses et parités usuelles.
 
 **Réponses irrégulières ou abîmées**
 1. Touche le convertisseur et la clé : s'ils sont très chauds, débranche tout.

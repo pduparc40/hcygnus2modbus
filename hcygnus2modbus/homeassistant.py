@@ -14,7 +14,7 @@ SCAN_VALUES = 30   # secondes : températures, consignes, compteurs
 SCAN_WORDS = 10    # secondes : états, relais, alarmes
 
 HEADER = """\
-# PAC MTA HCygnus Tech - LECTURE SEULE, généré par `hcygnus-modbus ha`.
+# PAC MTA HCygnus Tech - LECTURE SEULE, généré par `hcygnus2modbus ha`.
 # À copier dans le dossier packages/ de Home Assistant, puis redémarrer Home Assistant.
 # Intégration Modbus native : ni broker MQTT, ni passerelle logicielle.
 """

@@ -1,4 +1,4 @@
-# hcygnus-modbus
+# hcygnus2modbus
 
 Lire une pompe à chaleur **MTA HCygnus Tech** (régulateur **Dixell IC121C**) en
 **Modbus RTU** et l'intégrer à **Home Assistant** par son intégration Modbus native.
@@ -41,8 +41,8 @@ Essai sur site le 26/12/2026, sur une HCygnus Tech HCY171 :
 ## Installation
 
 ```bash
-git clone https://github.com/pduparc40/hcygnus-modbus.git
-cd hcygnus-modbus
+git clone https://github.com/pduparc40/hcygnus2modbus.git
+cd hcygnus2modbus
 python3 -m venv .venv
 . .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -e .
@@ -53,12 +53,12 @@ pip install -e .
 Lance les commandes depuis le dossier du dépôt.
 
 ```bash
-hcygnus-modbus probe --port COM3 --units 1-10    # la PAC répond-elle, et à quelle adresse ?
-hcygnus-modbus dump --port COM3                  # toute la table, à comparer à l'afficheur
-hcygnus-modbus read --port COM3 holding 770      # ST03 : 400 = 40,0 °C
+hcygnus2modbus probe --port COM3 --units 1-10    # la PAC répond-elle, et à quelle adresse ?
+hcygnus2modbus dump --port COM3                  # toute la table, à comparer à l'afficheur
+hcygnus2modbus read --port COM3 holding 770      # ST03 : 400 = 40,0 °C
 
 # fichier à copier dans packages/ de Home Assistant
-hcygnus-modbus ha --serial /dev/serial/by-id/usb-XXXX -o hcygnus.yaml
+hcygnus2modbus ha --serial /dev/serial/by-id/usb-XXXX -o hcygnus.yaml
 ```
 
 Si la table ne correspond pas à ta machine, `scan`, `find`, `watch` et `diff` aident à
@@ -92,10 +92,10 @@ ruff check .
 
 - **v0.5.0** : le projet s'appelait `hcygnus2mqtt`. La passerelle MQTT est retirée au profit de
   l'intégration Modbus native, et toute la table est décalée de −1. L'ancienne version reste
-  dans la branche [`archive/mqtt`](https://github.com/pduparc40/hcygnus-modbus/tree/archive/mqtt),
+  dans la branche [`archive/mqtt`](https://github.com/pduparc40/hcygnus2modbus/tree/archive/mqtt),
   avec les adresses de la doc, non corrigées.
 - Une variante LoRaWAN (Dragino RS485W-LB) a été explorée puis écartée : branche
-  [`archive/lorawan`](https://github.com/pduparc40/hcygnus-modbus/tree/archive/lorawan).
+  [`archive/lorawan`](https://github.com/pduparc40/hcygnus2modbus/tree/archive/lorawan).
 
 ## Contribuer
 

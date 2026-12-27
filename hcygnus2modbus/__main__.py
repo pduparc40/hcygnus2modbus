@@ -1,4 +1,4 @@
-"""hcygnus-modbus — PAC MTA HCygnus Tech : lecture Modbus et intégration Home Assistant, sans MQTT.
+"""hcygnus2modbus — PAC MTA HCygnus Tech : lecture Modbus et intégration Home Assistant, sans MQTT.
 
 Aucune commande n'écrit dans la PAC.
 
@@ -47,7 +47,7 @@ def _modbus(a) -> Modbus:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="hcygnus-modbus", description=__doc__,
+    ap = argparse.ArgumentParser(prog="hcygnus2modbus", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=__version__)
     ap.add_argument("-v", "--verbose", action="store_true")

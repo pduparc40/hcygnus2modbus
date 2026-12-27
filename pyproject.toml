@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hcygnus-modbus"
+name = "hcygnus2modbus"
 version = "0.5.0"
 description = "PAC MTA HCygnus Tech : lecture Modbus RTU et intégration Home Assistant native, sans MQTT"
 readme = "README.md"
@@ -20,10 +20,10 @@ keywords = ["modbus", "home-assistant", "heat-pump", "dixell", "mta", "reverse-e
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.scripts]
-hcygnus-modbus = "hcygnus_modbus.__main__:main"
+hcygnus2modbus = "hcygnus2modbus.__main__:main"
 
 [tool.setuptools]
-packages = ["hcygnus_modbus"]
+packages = ["hcygnus2modbus"]
 
 [tool.ruff]
 line-length = 120

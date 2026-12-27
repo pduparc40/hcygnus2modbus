@@ -12,13 +12,13 @@ MQTT, ni service à faire tourner à côté.
 Clé USB branchée sur le serveur Home Assistant :
 
 ```bash
-hcygnus-modbus ha --serial /dev/serial/by-id/usb-XXXX -o hcygnus.yaml
+hcygnus2modbus ha --serial /dev/serial/by-id/usb-XXXX -o hcygnus.yaml
 ```
 
 Passerelle RS485 ↔ Ethernet/Wi-Fi en mode Modbus TCP :
 
 ```bash
-hcygnus-modbus ha --host 192.168.1.50 -o hcygnus.yaml
+hcygnus2modbus ha --host 192.168.1.50 -o hcygnus.yaml
 ```
 
 | Option | Rôle |
