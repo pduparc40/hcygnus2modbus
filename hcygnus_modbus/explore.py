@@ -1,6 +1,6 @@
-"""Outils de vérification de la table Modbus, et de secours si elle ne correspond pas.
+"""Outils de vérification de la table Modbus, et de secours si elle ne correspond pas. LECTURE SEULE.
 
-Vérification : probe, read. Plan B (retrouver les registres) : scan, watch, find, diff.
+Vérification : probe, dump, read. Plan B (retrouver les registres) : scan, watch, find, diff.
 
   probe  : trouve vitesse / parité / adresse esclave qui répondent
   scan   : balaye des plages d'adresses et enregistre tout ce qui répond (CSV)
@@ -8,6 +8,7 @@ Vérification : probe, read. Plan B (retrouver les registres) : scan, watch, fin
   find   : retrouve dans un scan les valeurs lues sur l'afficheur de la PAC
   diff   : compare deux scans (avant / après une action sur la machine)
   read   : lit quelques registres avec plusieurs interprétations
+  dump   : lit toute la table et affiche les valeurs décodées
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .modbus import Modbus, ModbusError
+from .registers import Register
 
 BIT_TABLES = ("coil", "discrete")
 
@@ -51,8 +53,8 @@ def parse_range(text: str) -> tuple[str, int, int]:
 
 # --------------------------------------------------------------------- probe
 def probe(port: str, units: list[int], bauds: list[int], parities: list[str], timeout: float) -> int:
-    # 1 et 257 = identification et 1re sonde du Dixell IC121CX (doc MTA) ; le reste en filet
-    targets = [("holding", 1), ("holding", 257), ("holding", 0), ("holding", 256), ("holding", 768),
+    # 770 = ST03, 256 = 1re sonde, 0 = identification (Dixell IC121C) ; le reste en filet
+    targets = [("holding", 770), ("holding", 256), ("holding", 0), ("holding", 1), ("holding", 257),
                ("input", 0), ("input", 256)]
     found = 0
     for baud, parity in itertools.product(bauds, parities):
@@ -76,8 +78,8 @@ def probe(port: str, units: list[int], bauds: list[int], parities: list[str], ti
                         break
             mb.close()
     if not found:
-        print("\nAucune réponse. Vérifie : A/B inversés, masse commune, option RS485 présente et activée,"
-              " adresse série (paramètre 'Adr'/'SEr' du régulateur), terminaison 120 Ω.")
+        print("\nAucune réponse. Vérifie : A/B inversés, option RS485 présente,"
+              " adresse série (paramètre CF34). Voir docs/CABLAGE.md.")
     return 0 if found else 1
 
 
@@ -241,3 +243,35 @@ def watch(mb: Modbus, ranges: list[str], interval: float, log_path: Path | None,
 def read(mb: Modbus, table: str, address: int, count: int) -> None:
     for i, v in enumerate(mb.read(table, address, count)):
         print(f"{table}[{address + i}] = {interpretations(v)}")
+
+
+def dump(mb: Modbus, registers: list[Register], retries: int = 3) -> int:
+    """Lit toute la table ; une lecture sans réponse est réessayée. Renvoie le nombre de lectures ratées."""
+    words: dict[tuple[str, int], list[int] | None] = {}
+    failed = 0
+    for r in registers:
+        if r.is_command_only:
+            continue
+        where = (r.table, r.address)
+        if where not in words:
+            words[where] = _read_retry(mb, r, retries)
+        value = words[where]
+        if value is None:
+            failed += 1
+            text = "illisible"
+        else:
+            decoded = r.decode(value)
+            text = ("oui" if decoded else "non") if isinstance(decoded, bool) else f"{decoded} {r.unit or ''}".rstrip()
+        print(f"{'✔' if r.verified else ' '} {r.address:5d}  {r.name:42s} {text}")
+    print("\n✔ = registre contrôlé sur une vraie machine")
+    return failed
+
+
+def _read_retry(mb: Modbus, r: Register, retries: int) -> list[int] | None:
+    for _ in range(retries + 1):
+        try:
+            return mb.read(r.table, r.address, r.width)
+        except ModbusError as exc:
+            if exc.answered:
+                return None
+    return None

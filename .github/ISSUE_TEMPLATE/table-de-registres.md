@@ -9,11 +9,13 @@ labels: registres
 **Régulateur** (étiquette) :
 **Liaison** : vitesse / parité / adresse esclave trouvées avec `probe` :
 
+**Décalage constaté** (adresse lue − adresse de la doc MTA) :
+
 ### Registres confirmés
 
 | clé | table | adresse | type / échelle | comment c'est confirmé |
 |---|---|---|---|---|
-| water_out_temp | holding | 257 | int16 ×0,1 | = afficheur sur 3 relevés |
+| water_out_temp | holding | 258 | int16 ×0,1 | = afficheur sur 3 relevés |
 
 ### Registres probables (non confirmés)
 

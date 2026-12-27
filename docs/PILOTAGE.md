@@ -1,17 +1,13 @@
 # Piloter la PAC depuis Home Assistant
 
-**Prérequis** : la passerelle tourne ([phase 2](PHASE2_HOME_ASSISTANT.md)) et les registres
-utilisés ici sont `verified: true` ([phase 1](PHASE1_IDENTIFICATION.md)).
+> ⚠️ **Rien de ce guide n'a été testé sur une machine.** Il réunit ce que dit la doc MTA et ce que
+> permet Home Assistant. Le fichier généré par `hcygnus-modbus ha` ne fait que lire.
+>
+> Les premières écritures se font **devant la PAC**, avec quelqu'un qui sait la remettre en route au
+> clavier, à un moment où une coupure ne gêne personne, et sur un **bus fiable**
+> ([CABLAGE.md](CABLAGE.md)).
 
-Ce guide couvre trois usages :
-1. changer la consigne d'eau, par exemple pour une loi d'eau ;
-2. passer la PAC en chaud ou en froid ;
-3. la mettre en marche ou à l'arrêt.
-
-> **Les premières écritures se font devant la PAC**, avec quelqu'un qui sait la remettre en
-> route au clavier, à un moment où une coupure de chauffage ou de froid ne gêne personne.
-
-## Ce qu'il faut savoir sur le régulateur (Dixell IC121CX)
+## Ce qu'il faut savoir sur le régulateur (Dixell IC121C)
 
 D'après la documentation MTA :
 
@@ -25,25 +21,37 @@ D'après la documentation MTA :
   consigne dynamique (Sd..) et d'Energy Saving (ES..) comme non actives sur ces machines.
   La loi d'eau se calcule donc dans Home Assistant.
 - **Condition d'écriture** : une écriture n'est prise en compte que si l'afficheur est
-  sur sa page principale. La passerelle relit la valeur et signale dans son journal une
-  écriture ignorée.
+  sur sa page principale. Home Assistant ne le signale pas : relis toujours la consigne après
+  l'écriture.
 - **Changement de mode** : le régulateur coupe toutes les sorties et attend une
   temporisation (protection du compresseur) avant de repartir dans le nouveau mode.
+- **Fonction 16** : la doc demande une écriture « multiple », même pour un seul registre. Dans
+  Home Assistant, il faut donc donner la valeur **entre crochets** : `value: [400]`. Sans crochets,
+  il utilise la fonction 6.
 
 ## 1. Consigne d'eau
 
-Entités `number` **Consigne chaud (ST03)**, registre 771, et **Consigne froid (ST01)**,
-registre 769. Par défaut, `min_write_interval: 900` refuse plus d'une écriture par
-quart d'heure.
+Consigne chaud (ST03) : registre **770**. Consigne froid (ST01) : registre **768**. En dixièmes de
+degré. Premier essai, avec une valeur proche de l'actuelle :
 
-La doc ne dit pas si ces consignes sont enregistrées en EEPROM. Tant que ce n'est pas
-confirmé par le fabricant, garde des écritures **rares**, par pas d'au moins 0,5 °C.
+```yaml
+action: modbus.write_register
+data:
+  hub: hcygnus        # le --prefix choisi
+  slave: 1
+  address: 770
+  value: [395]        # 39,5 °C
+```
+
+Vérifie ensuite `sensor.hcygnus_setpoint_heating` (relu toutes les 30 s) et l'afficheur.
+
+La doc ne dit pas si ces consignes sont enregistrées en EEPROM. Garde des écritures **rares** : une
+par heure au plus, par pas d'au moins 0,5 °C.
 
 ### Exemple de loi d'eau
 
-Loi linéaire sur la température extérieure lue par la PAC (BAT1), écrite toutes les
-30 minutes seulement si la consigne doit bouger d'au moins 0,5 °C. Les points de la droite
-sont à adapter au bâtiment.
+Droite sur la température extérieure lue par la PAC, écrite au plus une fois par heure et seulement
+si la consigne bouge d'au moins 0,5 °C. **Les points de la droite sont à adapter au bâtiment.**
 
 ```yaml
 automation:
@@ -51,41 +59,43 @@ automation:
     mode: single
     triggers:
       - trigger: time_pattern
-        minutes: "/30"
+        minutes: "0"
     conditions:
       - condition: state
-        entity_id: binary_sensor.hcygnus171_unit_running
+        entity_id: binary_sensor.hcygnus_unit_running
         state: "on"
-      - condition: template      # sonde extérieure disponible
-        value_template: "{{ has_value('sensor.hcygnus171_outdoor_temp') }}"
+      - condition: template
+        value_template: >
+          {{ has_value('sensor.hcygnus_outdoor_temp') and has_value('sensor.hcygnus_setpoint_heating') }}
     actions:
       - variables:
-          t_ext: "{{ states('sensor.hcygnus171_outdoor_temp') | float }}"
-          # 45 °C de retour à -5 °C dehors, 30 °C à +15 °C, bornée par ST07/ST08
+          t_ext: "{{ states('sensor.hcygnus_outdoor_temp') | float }}"
+          # 45 °C de retour à -5 °C dehors, 30 °C à +15 °C
           brut: "{{ 45 + (t_ext + 5) * (30 - 45) / 20 }}"
-          cible: "{{ ([30, [45, (brut * 2) | round / 2] | min] | max) }}"
-          actuelle: "{{ states('number.hcygnus171_setpoint_heating') | float(0) }}"
+          cible: "{{ [30, [45, (brut * 2) | round / 2] | min] | max }}"
+          actuelle: "{{ states('sensor.hcygnus_setpoint_heating') | float }}"
       - if: "{{ (cible - actuelle) | abs >= 0.5 }}"
         then:
-          - action: number.set_value
-            target:
-              entity_id: number.hcygnus171_setpoint_heating
+          - action: modbus.write_register
             data:
-              value: "{{ cible }}"
+              hub: hcygnus
+              slave: 1
+              address: 770
+              value: ["{{ (cible * 10) | int }}"]
 ```
 
 Conseils :
-- commence en **mode virtuel** : calcule `cible` dans un capteur template et compare-la
-  quelques semaines à la consigne fixe avant d'activer l'écriture ;
-- prévois un retour à la consigne d'origine si la sonde extérieure ou la passerelle
-  devient indisponible ;
-- la température de départ (BEWOT), l'état du compresseur et ses heures de marche
-  permettent de vérifier que la PAC suit sans multiplier les cycles courts.
+- commence en **mode virtuel** : calcule `cible` dans un capteur et compare-la quelques semaines à
+  la consigne fixe avant d'activer l'écriture ;
+- la PAC garde la dernière consigne écrite si Home Assistant s'arrête : choisis des bornes sans
+  risque et prévois un retour à la consigne d'origine ;
+- la température de départ, l'état du compresseur et ses heures de marche permettent de vérifier que
+  la PAC suit sans multiplier les cycles courts.
 
 ## 2. Mode chaud / froid
 
-Boutons **Démarrer en chaud** (registre 1283 ← `0x8080`) et **Démarrer en froid**
-(registre 1283 ← `0x4040`). Ce sont les seules valeurs que la doc autorise : n'écris
+Démarrer en chaud : écrire `[32896]` (`0x8080`) dans le registre **1282**. Démarrer en froid :
+`[16448]` (`0x4040`) dans le même registre. Ces adresses sont déduites du décalage. Ce sont les seules valeurs que la doc autorise : n'écris
 jamais d'autres bits dans ce registre.
 
 Avec le réglage d'usine (CF28 = 0, sélection au clavier prioritaire), le clavier de la PAC
@@ -98,9 +108,9 @@ sur une condition qui peut osciller.
 
 ## 3. Marche / arrêt
 
-- **Arrêter** : bouton qui écrit `0x0001` dans le registre 1281.
-- **Remettre en marche** : bouton « Démarrer en chaud » ou « Démarrer en froid ».
-- **État** : capteur binaire « Unité en marche » (registre 1281, bit 8).
+- **Arrêter** : écrire `[1]` dans le registre **1280**.
+- **Remettre en marche** : écrire la commande de démarrage en chaud ou en froid ci-dessus.
+- **État** : capteur binaire « Unité en marche » (registre 1280, bit 8).
 
 Pour une mise en veille commandée par une automatisation, un **contact sec** sur l'entrée
 « On/off à distance » (ID5 en usine) est souvent plus robuste que le Modbus. Avec la

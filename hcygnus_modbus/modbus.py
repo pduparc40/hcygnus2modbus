@@ -1,4 +1,4 @@
-"""Petite couche au-dessus de pymodbus (compatible 3.6 → 3.x récents)."""
+"""Petite couche de LECTURE au-dessus de pymodbus (compatible 3.6 → 3.x récents)."""
 from __future__ import annotations
 
 import inspect
@@ -85,14 +85,3 @@ class Modbus:
         if table == "discrete":
             return [int(b) for b in self._call(self.client.read_discrete_inputs, address, count=count).bits[:count]]
         raise ValueError(table)
-
-    # ------------------------------------------------------------------ écriture
-    def write(self, table: str, address: int, words: list[int]) -> None:
-        if table == "coil":
-            self._call(self.client.write_coil, address, value=bool(words[0]))
-        elif table == "holding":
-            # Les régulateurs Dixell attendent la fonction 16 (write multiple),
-            # même pour un seul registre.
-            self._call(self.client.write_registers, address, values=list(words))
-        else:
-            raise ModbusError(f"table {table} en lecture seule")

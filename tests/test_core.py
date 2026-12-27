@@ -1,11 +1,12 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
-from hcygnus2mqtt import explore
-from hcygnus2mqtt.discovery import config_payload
-from hcygnus2mqtt.modbus import ModbusError
-from hcygnus2mqtt.registers import Register, build_blocks, load_registers
+from hcygnus_modbus import explore
+from hcygnus_modbus.homeassistant import build_package, render
+from hcygnus_modbus.modbus import ModbusError
+from hcygnus_modbus.registers import Register, build_blocks, load_registers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,10 +26,6 @@ class FakeModbus:
                 raise ModbusError("illegal address", 2)
             out.append(self.mem[(table, a)])
         return out
-
-    def write(self, table, address, words):
-        for i, w in enumerate(words):
-            self.mem[(table, address + i)] = w
 
 
 def test_decode_signed_scaled():
@@ -50,16 +47,6 @@ def test_int32_word_order():
     assert Register(key="c", name="c", type="uint32", word_order="little").decode([2, 1]) == 65538
 
 
-def test_encode_roundtrip_and_limits():
-    r = Register(key="sp", name="sp", component="number", scale=0.1, min=25, max=50, writable=True)
-    assert r.encode("45.5") == [455]
-    assert r.decode(r.encode("45.5")) == 45.5
-    with pytest.raises(ValueError):
-        r.encode("60")
-    sel = Register(key="m", name="m", component="select", options={1: "Froid", 2: "Chaud"}, writable=True)
-    assert sel.encode("chaud") == [2]
-
-
 def test_input_table_not_writable():
     with pytest.raises(ValueError):
         Register(key="x", name="x", table="input", writable=True)
@@ -70,22 +57,6 @@ def test_blocks_grouping():
     regs.append(Register(key="d", name="d", type="int32", address=302))
     blocks = build_blocks(regs, max_gap=8)
     assert [(b.start, b.count) for b in blocks] == [(256, 5), (300, 4)]
-
-
-def test_shipped_register_map_is_valid():
-    regs = load_registers(ROOT / "registers" / "hcygnus_tech.yaml")
-    assert len(regs) > 5
-    for r in regs:
-        topic, payload = config_payload(r, "hcygnus2mqtt", {"id": "pac"}, "a/availability")
-        assert topic.startswith("homeassistant/")
-        assert payload["unique_id"] == f"pac_{r.key}"
-
-
-def test_readonly_number_becomes_sensor():
-    r = Register(key="sp", name="sp", component="number", writable=False)
-    topic, payload = config_payload(r, "b", {"id": "pac"}, "av")
-    assert topic.startswith("homeassistant/sensor/")
-    assert "command_topic" not in payload
 
 
 def test_scan_bisects_around_holes():
@@ -107,45 +78,6 @@ def test_diff(tmp_path, capsys):
     assert "450 →    455" in out and "Δ=+5" in out
 
 
-def test_bridge_poll_and_write(tmp_path, monkeypatch):
-    from hcygnus2mqtt import bridge as bridge_mod
-
-    (tmp_path / "regs.yaml").write_text(
-        "registers:\n"
-        "  - {key: t_out, name: Départ, address: 257, scale: 0.1}\n"
-        "  - {key: comp, name: Compresseur, address: 288, bit: 0, component: binary_sensor}\n"
-        "  - {key: sp, name: Consigne, address: 769, scale: 0.1, component: number,"
-        " writable: true, verified: true, min: 25, max: 50}\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "config.yaml").write_text(
-        "registers: regs.yaml\noptions: {allow_writes: true}\n", encoding="utf-8"
-    )
-    published = []
-
-    class FakeMqtt:
-        def publish(self, topic, payload, retain=False):
-            published.append((topic, payload))
-
-    monkeypatch.setattr(bridge_mod.Bridge, "_make_mqtt", lambda self: FakeMqtt())
-    b = bridge_mod.Bridge(str(tmp_path / "config.yaml"))
-    b.modbus = FakeModbus({("holding", 257): 452, ("holding", 288): 1, ("holding", 769): 450})
-
-    assert b.poll_once() == 3
-    states = dict(published)
-    assert states["hcygnus2mqtt/hcygnus171/t_out/state"] == "45.2"
-    assert states["hcygnus2mqtt/hcygnus171/comp/state"] == "ON"
-
-    b.handle_command("sp", "47")
-    assert b.modbus.mem[("holding", 769)] == 470
-    assert published[-1] == ("hcygnus2mqtt/hcygnus171/sp/state", "47.0")
-
-    # registre non vérifié : écriture refusée
-    b.by_key["sp"].verified = False
-    b.handle_command("sp", "30")
-    assert b.modbus.mem[("holding", 769)] == 470
-
-
 def test_find_candidates_prefers_tenths(tmp_path):
     snap = {("holding", 257): 452, ("holding", 258): 0xFFDD, ("holding", 900): 45, ("coil", 1): 1}
     c = explore.find_candidates(snap, 45.2, 0.3)
@@ -164,17 +96,6 @@ def test_find_reports_clusters(tmp_path, capsys):
     assert "256=40.1, 257=45.2, 258=-3.5" in text
 
 
-def test_button_register_and_discovery():
-    r = Register(key="go", name="Go", component="button", address=1283, press_value=0x8080)
-    assert r.writable and r.is_command_only
-    assert r.encode("PRESS") == [0x8080]
-    topic, payload = config_payload(r, "b", {"id": "pac"}, "av")
-    assert topic == "homeassistant/button/pac/go/config"
-    assert payload["payload_press"] == "PRESS" and "state_topic" not in payload
-    with pytest.raises(ValueError):
-        Register(key="x", name="x", component="button")
-
-
 def test_buttons_are_not_polled():
     regs = [
         Register(key="st", name="st", address=1283, type="uint16"),
@@ -184,55 +105,74 @@ def test_buttons_are_not_polled():
     assert [r.key for b in blocks for r in b.registers] == ["st"]
 
 
-def test_shipped_map_documented_addresses():
-    regs = {r.key: r for r in load_registers(ROOT / "registers" / "hcygnus_tech.yaml")}
-    assert regs["water_in_temp"].address == 257
-    assert regs["setpoint_heating"].address == 771
-    assert regs["cmd_start_heating"].press_value == 0x8080
-    assert regs["cmd_start_cooling"].press_value == 0x4040
+def test_button_needs_press_value_and_is_command_only():
+    r = Register(key="go", name="Go", component="button", address=1282, press_value=0x8080)
+    assert r.writable and r.is_command_only
+    with pytest.raises(ValueError):
+        Register(key="x", name="x", component="button")
 
 
-def _bridge(tmp_path, monkeypatch, regs_yaml, mem):
-    from hcygnus2mqtt import bridge as bridge_mod
-
-    (tmp_path / "regs.yaml").write_text(regs_yaml, encoding="utf-8")
-    (tmp_path / "config.yaml").write_text(
-        "registers: regs.yaml\noptions: {allow_writes: true}\n", encoding="utf-8"
-    )
-    published = []
-
-    class FakeMqtt:
-        def publish(self, topic, payload, retain=False):
-            published.append((topic, payload))
-
-    monkeypatch.setattr(bridge_mod.Bridge, "_make_mqtt", lambda self: FakeMqtt())
-    b = bridge_mod.Bridge(str(tmp_path / "config.yaml"))
-    b.modbus = FakeModbus(mem)
-    return b, published
+# Relevé du 26/12/2026 sur une HCY171, PAC en chauffe (adresse → mot brut).
+SITE = {0: 5920, 5: 9737, 256: 127, 258: 178, 260: 60, 262: 52, 515: 0, 768: 120, 770: 400, 1280: 257,
+        1282: 33924, 1536: 400, 1537: 120, 1538: 400, 2048: 32896, 2049: 12593, 3331: 0, 3332: 0,
+        3584: 22415, 3588: 28156}
 
 
-def test_button_write_and_rate_limit(tmp_path, monkeypatch):
-    b, _ = _bridge(
-        tmp_path, monkeypatch,
-        "registers:\n  - {key: go, name: Go, component: button, address: 1283, press_value: 0x8080,"
-        " verified: true, min_write_interval: 300}\n",
-        {("holding", 1283): 0},
-    )
-    b.handle_command("go", "PRESS")
-    assert b.modbus.mem[("holding", 1283)] == 0x8080
-    b.modbus.mem[("holding", 1283)] = 0
-    b.handle_command("go", "PRESS")          # trop tôt : refusé
-    assert b.modbus.mem[("holding", 1283)] == 0
+def shipped():
+    return load_registers(ROOT / "registers" / "hcygnus_tech.yaml")
 
 
-def test_ignored_write_is_reported(tmp_path, monkeypatch, caplog):
-    b, published = _bridge(
-        tmp_path, monkeypatch,
-        "registers:\n  - {key: sp, name: Consigne, address: 771, scale: 0.1, component: number,"
-        " writable: true, verified: true, min: 25, max: 45}\n",
-        {("holding", 771): 400},
-    )
-    b.modbus.write = lambda table, address, words: None    # la PAC ignore l'écriture
-    b.handle_command("sp", "38")
-    assert "non prise en compte" in caplog.text
-    assert published[-1] == ("hcygnus2mqtt/hcygnus171/sp/state", "40.0")
+def test_shipped_map_matches_site_reading():
+    values = {r.key: r.decode([SITE[r.address]]) for r in shipped()
+              if not r.is_command_only and r.address in SITE}
+    assert values["setpoint_heating"] == values["setpoint_active"] == values["setpoint_heating_read"] == 40.0
+    assert values["setpoint_cooling"] == values["setpoint_cooling_read"] == 12.0
+    assert (values["water_in_temp"], values["water_out_temp"], values["outdoor_temp"]) == (12.7, 17.8, 5.2)
+    assert values["unit_running"] and values["compressor1_on"] and values["pump_on"]
+    assert not values["alarm_lockout"]
+
+
+def test_shipped_commands_keep_documented_words():
+    regs = {r.key: r for r in shipped()}
+    assert (regs["cmd_start_heating"].address, regs["cmd_start_heating"].press_value) == (1282, 0x8080)
+    assert (regs["cmd_start_cooling"].address, regs["cmd_start_cooling"].press_value) == (1282, 0x4040)
+    assert (regs["cmd_stop"].address, regs["cmd_stop"].press_value) == (1280, 0x0001)
+
+
+def test_ha_package_is_read_only_and_consistent():
+    pkg = yaml.safe_load(render(build_package(shipped(), prefix="pac", unit=1, serial_port="/dev/x")))
+    hub = pkg["modbus"][0]
+    assert set(hub) & {"climates", "switches", "covers", "fans", "lights"} == set()
+    assert hub["type"] == "serial" and hub["port"] == "/dev/x"
+    sensors = {s["name"]: s for s in hub["sensors"]}
+    assert sensors["pac_setpoint_heating"]["address"] == 770
+    assert sensors["pac_water_in_temp"]["scale"] == 0.1 and sensors["pac_water_in_temp"]["precision"] == 1
+    assert not any("cmd_" in name for name in sensors)
+    binary = pkg["template"][0]["binary_sensor"]
+    names = list(sensors) + [b["name"] for b in binary]
+    assert len(names) == len(set(names))
+    for b in binary:      # chaque bit s'appuie sur un mot réellement lu
+        assert b["state"].split("'")[1].removeprefix("sensor.") in sensors
+
+
+def test_ha_package_tcp_and_verified_only():
+    pkg = build_package(shipped(), prefix="pac", unit=2, host="192.0.2.1", verified_only=True)
+    hub = pkg["modbus"][0]
+    assert (hub["type"], hub["host"], hub["port"]) == ("tcp", "192.0.2.1", 502)
+    assert "baudrate" not in hub and "template" not in pkg
+    assert {s["name"] for s in hub["sensors"]} == {f"pac_{r.key}" for r in shipped() if r.verified}
+
+
+def test_dump_retries_and_reports(capsys):
+    class Flaky(FakeModbus):
+        def read(self, table, address, count):
+            if self.calls % 2 == 0:
+                self.calls += 1
+                raise ModbusError("timeout")
+            return super().read(table, address, count)
+
+    regs = [r for r in shipped() if r.address in SITE]
+    assert explore.dump(Flaky({("holding", a): v for a, v in SITE.items()}), regs) == 0
+    out = capsys.readouterr().out
+    assert "40.0 °C" in out and "illisible" not in out
+    assert explore.dump(FakeModbus({}), regs[:1]) == 1

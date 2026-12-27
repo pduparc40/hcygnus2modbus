@@ -1,129 +1,84 @@
-# hcygnus2mqtt
+# hcygnus-modbus
 
-Intégration **Home Assistant** des pompes à chaleur **MTA HCygnus Tech** (modèle de
-référence : HCygnus Tech 171) par leur liaison **Modbus RTU**.
-
-Le régulateur de ces PAC est un **Dixell IC121CX**. MTA ne publie pas sa table Modbus,
-mais l'a transmise sur demande (nov. 2026) : `registers/hcygnus_tech.yaml` reprend
-désormais les adresses **documentées** (sondes, consignes, états, relais, alarmes,
-compteurs, commandes de marche/arrêt et de mode). Le projet se déroule en deux phases :
-
-| | Phase 1 — Vérification | Phase 2 — Home Assistant |
-|---|---|---|
-| **But** | confirmer sur la machine les registres de la doc (décalage d'adresse, échelle) | publier et piloter la PAC dans Home Assistant |
-| **Matériel** | clé USB-RS485 + ordinateur portable | clé USB-RS485 ou passerelle RS485 ↔ Ethernet/Wi-Fi, dans la chaufferie |
-| **Outils** | `probe`, `read` (plan B : `scan`, `find`, `watch`, `diff`) | `run` (passerelle MQTT + auto-découverte) |
-| **Guide** | [docs/PHASE1_IDENTIFICATION.md](docs/PHASE1_IDENTIFICATION.md) | [docs/PHASE2_HOME_ASSISTANT.md](docs/PHASE2_HOME_ASSISTANT.md), [docs/PILOTAGE.md](docs/PILOTAGE.md) |
+Lire une pompe à chaleur **MTA HCygnus Tech** (régulateur **Dixell IC121C**) en
+**Modbus RTU** et l'intégrer à **Home Assistant** par son intégration Modbus native.
+Sans MQTT ni passerelle logicielle.
 
 ```
- PAC (extérieur) ──RS485, ~20 m── chaufferie ── clé USB / passerelle ── hcygnus2mqtt ──MQTT── Home Assistant
+ PAC ── convertisseur TTL/RS485 ──RS485── clé USB (ou passerelle TCP) ── Home Assistant (Modbus natif)
 ```
 
-Câblage et vérification de l'option RS485 : [docs/CABLAGE.md](docs/CABLAGE.md).
-Commandes, consignes, loi d'eau et précautions : [docs/PILOTAGE.md](docs/PILOTAGE.md).
+Le dépôt contient :
+- **la table de registres**, avec les adresses à utiliser : [`registers/hcygnus_tech.yaml`](registers/hcygnus_tech.yaml) ;
+- **un outil en ligne de commande** pour vérifier la liaison et la table, puis générer le fichier Home Assistant ;
+- **les guides** : [câblage](docs/CABLAGE.md), [vérification](docs/VERIFICATION.md),
+  [Home Assistant](docs/HOME_ASSISTANT.md), [pilotage](docs/PILOTAGE.md).
 
-> ⚠️ **Projet communautaire, non affilié à MTA.** La table livrée suit la documentation
-> du fabricant, mais tous ses registres restent `verified: false` tant qu'ils n'ont pas été
-> confirmés sur une vraie machine (notamment le décalage d'adresse de ±1 et l'échelle des
-> températures). Les écritures sont désactivées par défaut.
+> ⚠️ **Projet communautaire, non affilié à MTA.** Il ne fait que **lire**. L'écriture (consigne,
+> marche / arrêt, mode) n'a jamais été testée sur une machine.
 
-## Feuille de route
+## État au 27/12/2026
 
-**Phase 1 — Vérification**
-- [x] Outils de vérification : `probe`, `read`
-- [x] Outils de secours si la table ne correspond pas : `scan`, `find`, `watch`, `diff`
-- [x] Référence du régulateur : Dixell IC121CX (doc MTA)
-- [x] Table Modbus documentée intégrée (`registers/hcygnus_tech.yaml`)
-- [ ] Vérifier la présence du kit RS485 (Dixell XJRS485) sur la PAC
-- [ ] Établir la liaison (`probe`) : 9600 bauds 8N1 attendus, adresse = paramètre CF34
-- [ ] Confirmer le décalage d'adresse et l'échelle (températures d'eau et extérieure)
-- [ ] Confirmer consignes, états, relais et alarmes (`read`)
-- [ ] Tester une écriture de consigne, puis les commandes marche / arrêt / mode
+Essai sur site le 26/12/2026, sur une HCygnus Tech HCY171 :
 
-**Phase 2 — Home Assistant**
-- [x] Passerelle Modbus → MQTT avec auto-découverte HA
-- [x] Liaison RTU (clé USB) ou TCP (passerelle RS485 ↔ Ethernet/Wi-Fi)
-- [ ] Câble RS485 PAC → chaufferie
-- [ ] Mise en service avec la table vérifiée
-- [x] Commandes de type bouton (marche chaud / froid, arrêt) et anti-rafale d'écritures
-- [x] Contrôle par relecture des écritures ignorées par le régulateur
-- [ ] Commandes (consignes) depuis Home Assistant, sur table vérifiée
-- [ ] Loi d'eau dans Home Assistant (exemple d'automatisation)
-- [ ] Tableau de bord Home Assistant d'exemple
+| Sujet | Résultat |
+|---|---|
+| Régulateur | Dixell **IC121C** (étiquette) |
+| Liaison | 9600 bauds, 8N1, fonction 3 |
+| Adresses | **doc MTA moins 1** : la consigne chaud ST03 (doc 771) se lit à **770**, exacte à l'afficheur |
+| Températures et consignes d'eau | lues et cohérentes (`verified: true` dans la table) |
+| États, relais, alarmes, compteurs | lus au même décalage ; bits d'après la doc, non contrôlés un par un |
+| Home Assistant | lectures reçues par l'intégration Modbus native, mais **bus instable** |
+| Convertisseur Dixell XJ485CX | **57 % de réponses, chauffe anormale** : cause non établie, voir [câblage](docs/CABLAGE.md) |
+| Écritures | jamais testées |
+
+**Reste à faire**
+- [ ] Obtenir un bus fiable avec un autre convertisseur TTL/RS485
+- [ ] Contrôler les bits d'états, de relais et d'alarmes
+- [ ] Tester une écriture de consigne, devant la machine
+- [ ] Loi d'eau dans Home Assistant
 
 ## Installation
 
 ```bash
-git clone https://github.com/pduparc40/hcygnus2mqtt.git
-cd hcygnus2mqtt
+git clone https://github.com/pduparc40/hcygnus-modbus.git
+cd hcygnus-modbus
 python3 -m venv .venv
 . .venv/bin/activate          # Windows : .venv\Scripts\activate
 pip install -e .
-hcygnus2mqtt --help
 ```
 
-## Phase 1 en bref
+## Utilisation
 
-La table est documentée : on la vérifie en comparant quelques valeurs à l'afficheur.
+Lance les commandes depuis le dossier du dépôt.
 
 ```bash
-hcygnus2mqtt probe --port COM3 --units 1-10      # la PAC répond-elle ?
-hcygnus2mqtt read --port COM3 holding 257        # retour d'eau : 383 = 38,3 °C
-hcygnus2mqtt read --port COM3 holding 771        # consigne chaud : 400 = 40,0 °C
+hcygnus-modbus probe --port COM3 --units 1-10    # la PAC répond-elle, et à quelle adresse ?
+hcygnus-modbus dump --port COM3                  # toute la table, à comparer à l'afficheur
+hcygnus-modbus read --port COM3 holding 770      # ST03 : 400 = 40,0 °C
+
+# fichier à copier dans packages/ de Home Assistant
+hcygnus-modbus ha --serial /dev/serial/by-id/usb-XXXX -o hcygnus.yaml
 ```
 
-Si les valeurs ne correspondent pas, essaie l'adresse précédente (256, 770). En dernier
-recours, le [plan B](docs/PHASE1_IDENTIFICATION.md#plan-b--la-table-ne-correspond-pas) permet
-de retrouver les registres avec `scan`, `find`, `watch` et `diff`.
+Si la table ne correspond pas à ta machine, `scan`, `find`, `watch` et `diff` aident à
+retrouver les registres : voir le [plan B](docs/VERIFICATION.md#plan-b--la-table-ne-correspond-pas).
 
-## Phase 2 en bref
+## Registres principaux
 
-```bash
-cp config.example.yaml config.yaml    # liaison, broker MQTT, options
-hcygnus2mqtt run -c config.yaml
-```
+Adresses **à utiliser**, températures en dixièmes de degré :
 
-L'appareil « PAC centrale » apparaît dans l'intégration MQTT de Home Assistant.
-Service permanent : `contrib/hcygnus2mqtt.service` (systemd) ou `docker compose up -d`.
-
-## Format de la table de registres
-
-```yaml
-registers:
-  - key: water_out_temp          # identifiant (topics, entity_id)
-    name: Température départ eau
-    table: holding               # holding | input | coil | discrete
-    address: 257                 # adresse 0-based
-    type: int16                  # int16 | uint16 | int32 | uint32 | bool
-    scale: 0.1
-    unit: "°C"
-    device_class: temperature
-    state_class: measurement
-    verified: true
-    note: "= afficheur sur 3 relevés"
-
-  - key: compressor_on
-    name: Compresseur
-    component: binary_sensor     # sensor | binary_sensor | number | select | switch | button
-    address: 2050
-    bit: 8                       # un bit d'un registre d'état
-
-  - key: setpoint_heating
-    name: Consigne chaud
-    component: number
-    address: 771
-    scale: 0.1
-    min: 25
-    max: 45
-    writable: true
-    min_write_interval: 900      # au plus une écriture tous les 1/4 h
-
-  - key: cmd_start_heating
-    name: Démarrer en chaud
-    component: button            # écrit press_value à chaque appui, jamais lu
-    address: 1283
-    press_value: 0x8080
-```
+| Grandeur | Doc MTA | À utiliser |
+|---|---|---|
+| Retour d'eau (sonde de régulation) | 257 | **256** |
+| Départ d'eau | 259 | **258** |
+| Air extérieur | 263 | **262** |
+| Consigne froid ST01 / chaud ST03 | 769 / 771 | **768** / **770** |
+| Consigne réelle | 1537 | **1536** |
+| Unité en marche (bit 8) | 1281 | **1280** |
+| Compresseur 1 (bit 8), circulateur (bit 13) | 2050 | **2049** |
+| Alarmes | 3332, 3333 | **3331**, **3332** |
+| Heures compresseur 1 / circulateur | 3585 / 3589 | **3584** / **3588** |
 
 ## Développement
 
@@ -135,14 +90,17 @@ ruff check .
 
 ## Historique
 
-Une variante avec transport LoRaWAN (Dragino RS485W-LB) a été explorée puis écartée au
-profit d'un câble : pas de temps réel et commandes différées. Elle reste disponible dans
-la branche [`archive/lorawan`](https://github.com/pduparc40/hcygnus2mqtt/tree/archive/lorawan).
+- **v0.5.0** : le projet s'appelait `hcygnus2mqtt`. La passerelle MQTT est retirée au profit de
+  l'intégration Modbus native, et toute la table est décalée de −1. L'ancienne version reste
+  dans la branche [`archive/mqtt`](https://github.com/pduparc40/hcygnus-modbus/tree/archive/mqtt),
+  avec les adresses de la doc, non corrigées.
+- Une variante LoRaWAN (Dragino RS485W-LB) a été explorée puis écartée : branche
+  [`archive/lorawan`](https://github.com/pduparc40/hcygnus-modbus/tree/archive/lorawan).
 
 ## Contribuer
 
-La contribution la plus utile : **une table de registres vérifiée** pour ton modèle (020 à
-301), avec la référence du régulateur. Utilise le modèle d'issue « Table de registres ».
+La contribution la plus utile : **un relevé sur un autre modèle** (020 à 301), avec la référence
+du régulateur. Utilise le modèle d'issue « Table de registres ».
 
 ## Licence
 

@@ -1,17 +1,20 @@
-"""hcygnus2mqtt — PAC MTA HCygnus Tech : identification Modbus et intégration Home Assistant.
+"""hcygnus-modbus — PAC MTA HCygnus Tech : lecture Modbus et intégration Home Assistant, sans MQTT.
 
-Phase 1 (vérification de la table MTA, clé USB-RS485 + ordinateur) :
+Aucune commande n'écrit dans la PAC.
+
+Vérifier la liaison et la table (clé USB-RS485 + ordinateur) :
   probe   trouve vitesse, parité et adresse esclave
-  read    lit quelques registres, à comparer à l'afficheur
+  dump    lit toute la table et affiche les valeurs, à comparer à l'afficheur
+  read    lit quelques registres bruts
+
+Home Assistant :
+  ha      génère le package YAML pour l'intégration Modbus native
 
 Plan B (seulement si la table ne correspond pas à la machine) :
   scan    relève toutes les adresses lisibles dans un CSV
   watch   affiche en direct les registres qui changent
   find    retrouve dans un scan les valeurs lues sur l'afficheur
   diff    compare deux scans (avant / après une action)
-
-Phase 2 (Home Assistant) :
-  run     passerelle Modbus → MQTT avec auto-découverte
 """
 from __future__ import annotations
 
@@ -20,9 +23,11 @@ import logging
 import sys
 from pathlib import Path
 
-from . import __version__, explore
+from . import __version__, explore, homeassistant
 from .modbus import Modbus
+from .registers import load_registers
 
+DEFAULT_TABLE = Path("registers/hcygnus_tech.yaml")
 DEFAULT_PORT = "COM3" if sys.platform == "win32" else "/dev/ttyUSB0"
 
 
@@ -42,13 +47,12 @@ def _modbus(a) -> Modbus:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="hcygnus2mqtt", description=__doc__,
+    ap = argparse.ArgumentParser(prog="hcygnus-modbus", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=__version__)
     ap.add_argument("-v", "--verbose", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="commande")
 
-    # ------------------------------------------------------------ phase 1
     p = sub.add_parser("probe", help="cherche les paramètres série qui répondent")
     p.add_argument("--port", default=DEFAULT_PORT)
     p.add_argument("--units", default="1-5", help="plage d'adresses esclaves, ex. 1-10")
@@ -84,9 +88,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("address", type=lambda s: int(s, 0))
     p.add_argument("count", type=int, nargs="?", default=1)
 
-    # ------------------------------------------------------------ phase 2
-    p = sub.add_parser("run", help="lance la passerelle Modbus → MQTT / Home Assistant")
-    p.add_argument("-c", "--config", default="config.yaml")
+    p = sub.add_parser("dump", help="lit toute la table et affiche les valeurs décodées")
+    _serial_args(p)
+    p.add_argument("--table", type=Path, default=DEFAULT_TABLE, help="table de registres YAML")
+
+    p = sub.add_parser("ha", help="génère le package Home Assistant (Modbus natif, lecture seule)")
+    link = p.add_mutually_exclusive_group(required=True)
+    link.add_argument("--serial", help="clé USB sur le serveur HA, ex. /dev/serial/by-id/usb-…")
+    link.add_argument("--host", help="adresse IP d'une passerelle Modbus TCP ↔ RTU")
+    p.add_argument("--tcp-port", type=int, default=502)
+    p.add_argument("--baud", type=int, default=9600)
+    p.add_argument("--parity", default="N", choices=["N", "E", "O"])
+    p.add_argument("--unit", type=int, default=1, help="adresse esclave Modbus (paramètre CF34)")
+    p.add_argument("--prefix", default="hcygnus", help="préfixe des entités (défaut hcygnus)")
+    p.add_argument("--table", type=Path, default=DEFAULT_TABLE, help="table de registres YAML")
+    p.add_argument("--verified-only", action="store_true", help="seulement les registres contrôlés sur machine")
+    p.add_argument("-o", "--out", type=Path, help="fichier de sortie (défaut : écran)")
 
     a = ap.parse_args(argv)
     logging.basicConfig(
@@ -96,9 +113,15 @@ def main(argv: list[str] | None = None) -> int:
     if not a.verbose:
         logging.getLogger("pymodbus").setLevel(logging.CRITICAL)
 
-    if a.cmd == "run":
-        from .bridge import Bridge
-        Bridge(a.config).run()
+    if a.cmd == "ha":
+        text = homeassistant.render(homeassistant.build_package(
+            load_registers(a.table), prefix=a.prefix, unit=a.unit, serial_port=a.serial, host=a.host,
+            tcp_port=a.tcp_port, baudrate=a.baud, parity=a.parity, verified_only=a.verified_only))
+        if a.out:
+            a.out.write_text(text, encoding="utf-8", newline="\n")
+            print(f"→ {a.out}")
+        else:
+            print(text, end="")
         return 0
     if a.cmd == "probe":
         lo, _, hi = a.units.partition("-")
@@ -118,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
             explore.watch(mb, a.ranges, a.interval, a.log, a.noise)
         elif a.cmd == "read":
             explore.read(mb, a.table, a.address, a.count)
+        elif a.cmd == "dump":
+            return 1 if explore.dump(mb, load_registers(a.table)) else 0
     finally:
         mb.close()
     return 0

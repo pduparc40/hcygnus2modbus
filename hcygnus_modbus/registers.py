@@ -32,11 +32,10 @@ class Register:
     max: float | None = None
     step: float | None = None
     icon: str | None = None
-    verified: bool = False              # False = registre deviné, non confirmé sur la machine
+    verified: bool = False              # False = non contrôlé sur une vraie machine
     note: str | None = None
     word_order: str = "big"             # pour int32/uint32 : "big" (MSW d'abord) ou "little"
-    press_value: int | None = None      # bouton : mot écrit tel quel à chaque appui (ex. 0x8080)
-    min_write_interval: float = 0       # secondes minimum entre deux écritures (préserve l'EEPROM)
+    press_value: int | None = None      # commande : mot à écrire selon la doc (ex. 0x8080)
 
     def __post_init__(self) -> None:
         if self.table not in TABLES:
@@ -102,38 +101,6 @@ class Register:
             return int(value)
         decimals = max(0, len(repr(self.scale).split(".")[-1])) if "." in repr(self.scale) else 0
         return round(value, decimals)
-
-    # ---------------------------------------------------------------- encodage
-    def encode(self, value: Any) -> list[int]:
-        """Convertit une valeur venant de MQTT en mots à écrire."""
-        if self.is_command_only:
-            return [self.press_value]
-        if self.is_bit_table or self.type == "bool":
-            return [1 if _truthy(value) else 0]
-
-        if self.options:
-            reverse = {v.lower(): k for k, v in self.options.items()}
-            text = str(value).strip().lower()
-            if text not in reverse:
-                raise ValueError(f"{self.key}: option inconnue '{value}'")
-            raw = reverse[text]
-        else:
-            num = float(value)
-            if self.min is not None and num < self.min:
-                raise ValueError(f"{self.key}: {num} < min {self.min}")
-            if self.max is not None and num > self.max:
-                raise ValueError(f"{self.key}: {num} > max {self.max}")
-            raw = round((num - self.offset) / self.scale)
-
-        if self.type in ("int32", "uint32"):
-            raw &= 0xFFFFFFFF
-            hi, lo = raw >> 16, raw & 0xFFFF
-            return [hi, lo] if self.word_order == "big" else [lo, hi]
-        return [raw & 0xFFFF]
-
-
-def _truthy(value: Any) -> bool:
-    return str(value).strip().upper() in ("1", "ON", "TRUE", "YES", "OUI")
 
 
 def load_registers(path: str | Path) -> list[Register]:
